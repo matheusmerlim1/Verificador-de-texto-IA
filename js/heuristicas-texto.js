@@ -85,6 +85,12 @@ const HT = (() => {
     /\bpor fim,? (?:compara|apresenta|discute|são)/i,
   ];
 
+  // Enumeração em trio ("a, b e c") e cauda de gerúndio depois da vírgula.
+  // Itens em minúscula: lista de autores ("Deci, Koestner e Ryan") não é tique de estilo.
+  const TRIO = /(?<![\wÀ-ú-])[a-zà-ú][\wÀ-ú-]*(?: [\wÀ-ú-]+)?, [a-zà-ú][\wÀ-ú-]*(?: [\wÀ-ú-]+)?,? e [a-zà-ú][\wÀ-ú-]*/;
+  // Só -ando/-endo/-indo/-ondo, tirando palavras comuns que terminam assim sem ser gerúndio.
+  const GERUNDIO = /,\s+(?!(?:quando|segundo|mundo|fundo|profundo|oriundo|comando|bando|brando|lindo|vindo|redondo|tremendo|estupendo|horrendo|dividendo|adendo|remendo)\b)(?:[a-zà-ú]+(?:ando|endo|indo|ondo))\b(?! (?:que|se|em|de|a|o)\b)/i;
+
   // Marcas de oralidade e de escrita espontânea.
   const ORALIDADE = [
     /\b(?:pra|pro|tá|tô|né|aí|cara|tipo assim|a gente|beleza|valeu|daí|meio que|sei lá)\b/i,
@@ -169,9 +175,9 @@ const HT = (() => {
     // 6. Estruturas de molde: contraste "não X, mas Y", enumerações em trio, aberturas prontas.
     const c = contar(prosa, CONTRASTE);
     const m = contar(prosa, MOLDE);
-    const trios = (prosa.match(/\b[\wÀ-ú-]+(?: [\wÀ-ú-]+)?, [\wÀ-ú-]+(?: [\wÀ-ú-]+)?,? e [\wÀ-ú-]+/g) || []).length;
+    const trios = contar(prosa, [TRIO]).n;
     // Cauda de gerúndio depois da vírgula: ", proporcionando maior...", ", garantindo que...".
-    const g = contar(prosa, [/,\s+(?:[a-zà-ú]+ndo)\b(?! (?:que|se|em|de|a|o)\b)/i]);
+    const g = contar(prosa, [GERUNDIO]);
     const taxaC = porMil(c.n, palavrasProsa), taxaT = porMil(trios, palavrasProsa),
       taxaM = porMil(m.n, palavrasProsa), taxaG = porMil(g.n, palavrasProsa);
     add('Estruturas de Molde', 12 + taxaC * 10 + taxaT * 2.2 + taxaM * 12 + taxaG * 3, 1.1,
@@ -212,7 +218,67 @@ const HT = (() => {
       `Texto acadêmico formal tende a pontuar mais alto do que merece, porque não tem oralidade nem primeira pessoa.`;
   }
 
-  return { analisar, sugestoes, resumo };
+  // Tipos de trecho marcado no texto: a classe CSS, o nome na legenda e para que lado puxa.
+  // A dica diz o que olhar no trecho; quem revisa o texto é a pessoa, a página não reescreve.
+  const TIPOS = {
+    formula:   { nome: 'Fórmula pronta', lado: 'ia',
+      dica: 'Expressão de efeito que não diz nada específico. Corte, ou troque pelo dado concreto ou pela ligação lógica real entre as ideias.' },
+    conectivo: { nome: 'Conectivo abrindo a frase', lado: 'ia',
+      dica: 'Muitas vezes a frase funciona sem ele. Quando precisar, use a ligação que de fato existe (causa, exemplo, oposição) e varie a abertura das frases.' },
+    contraste: { nome: 'Contraste "não X, mas Y"', lado: 'ia',
+      dica: 'Afirme diretamente o que é. Guarde a negação para quando o leitor realmente pensaria o contrário.' },
+    trio:      { nome: 'Enumeração em trio', lado: 'ia',
+      dica: 'Lista de três por hábito. Veja se todos os itens são necessários; às vezes um exemplo concreto vale mais que a lista.' },
+    gerundio:  { nome: 'Cauda de gerúndio', lado: 'ia',
+      dica: 'O ", garantindo..." pendurado no fim da frase esconde quem faz o quê. Separe em outra frase, com sujeito e verbo.' },
+    abertura:  { nome: 'Abertura pronta', lado: 'ia',
+      dica: 'Comece pelo conteúdo. Anunciar o que o capítulo ou a seção vai fazer raramente acrescenta.' },
+    ressalva:  { nome: 'Ressalva ou aviso', lado: 'ia',
+      dica: 'Deixe o aviso uma vez, onde ele importa. Repetido, o texto soa defensivo e genérico.' },
+    humano:    { nome: 'Primeira pessoa ou oralidade', lado: 'humano',
+      dica: 'Marca de autoria (relato próprio, primeira pessoa, oralidade): puxa a nota para humano.' },
+  };
+
+  /**
+   * Acha no texto os trechos que mexeram na nota, para marcar na tela.
+   * Devolve [{ i, f, tipo }] em ordem, sem sobreposição (fica o que começa antes).
+   */
+  function trechos(texto) {
+    texto = String(texto || '');
+    const achados = [];
+    const marcar = (lista, tipo, grupo = 0) => {
+      for (const re of lista) {
+        const flags = (re.flags.includes('g') ? re.flags : re.flags + 'g') + (grupo ? 'd' : '');
+        for (const m of texto.matchAll(new RegExp(re.source, flags))) {
+          const [i, f] = grupo ? m.indices[grupo] : [m.index, m.index + m[0].length];
+          if (f > i) achados.push({ i, f, tipo });
+        }
+      }
+    };
+    marcar(MOLDE, 'abertura');
+    marcar(CONTRASTE, 'contraste');
+    marcar(FRASEOLOGIA, 'formula');
+    marcar([new RegExp('(?:^|[.!?]\\s+)(' + CONECTIVO_INICIAL.source.replace(/^\^/, '') + ')', 'im')], 'conectivo', 1);
+    marcar(RESSALVAS, 'ressalva');
+    marcar([GERUNDIO], 'gerundio');
+    marcar([TRIO], 'trio');
+    marcar([...PRIMEIRA_PESSOA, ORALIDADE[0], ORALIDADE[1]], 'humano');
+    // Só a prosa conta, como na nota: tabelas, títulos e itens soltos ficam sem marca.
+    const prosa = [];
+    let pos = 0;
+    for (const linha of texto.split('\n')) {
+      const t = linha.trim();
+      if (palavrasDe(t).length >= 12 && /[.!?:;)”"]$/.test(t)) prosa.push([pos, pos + linha.length]);
+      pos += linha.length + 1;
+    }
+    const naProsa = a => prosa.some(([i, f]) => a.i >= i && a.f <= f);
+    achados.sort((a, b) => a.i - b.i || (b.f - b.i) - (a.f - a.i));
+    const out = [];
+    for (const a of achados) if (naProsa(a) && (!out.length || a.i >= out[out.length - 1].f)) out.push(a);
+    return out;
+  }
+
+  return { analisar, sugestoes, resumo, trechos, TIPOS };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = HT;

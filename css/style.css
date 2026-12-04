@@ -1425,12 +1425,74 @@ textarea.arrastando { border-color: var(--laranja-texto); border-style: dashed; 
   justify-content: space-between;
   gap: .2rem .7rem;
   align-items: baseline;
-  padding: .45rem 0;
+  width: 100%;
+  padding: .55rem .4rem;
+  margin: 0;
+  background: none;
+  border: 0;
   border-top: 1px solid var(--border);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.parte-linha:hover { background: var(--surface2); }
+.parte-linha:focus-visible { outline: 2px solid var(--laranja-texto); outline-offset: -2px; }
 .parte-num { font-family: var(--mono); font-size: .75rem; color: var(--muted); white-space: nowrap; }
 .parte-trecho { order: 3; flex: 1 1 100%; font-size: .8rem; color: var(--ink); overflow-wrap: anywhere; }
 .parte-nota { font-family: var(--mono); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.parte-ver { order: 4; flex: 1 1 100%; font-family: var(--mono); font-size: .75rem; color: var(--laranja-texto); }
+
+/* ── Detalhe de uma parte ── */
+.parte-dialogo {
+  margin: auto;   /* o reset do site zera a margem que centraliza o dialog */
+  width: min(920px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.parte-dialogo[open] { display: flex; flex-direction: column; }
+.parte-dialogo::backdrop { background: rgba(20, 16, 12, .55); }
+.pd-topo {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .6rem; padding: .9rem 1.1rem; border-bottom: 1px solid var(--border);
+}
+.pd-titulo { margin: 0; font-size: 1.05rem; font-family: var(--mono); }
+.pd-nav { display: flex; gap: .4rem; flex-wrap: wrap; }
+.pd-corpo { overflow-y: auto; padding: .4rem 1.1rem 1.2rem; }
+.pd-bloco { padding: .7rem 0; border-bottom: 1px solid var(--border); }
+.pd-bloco:last-child { border-bottom: 0; }
+.pd-h { margin: .2rem 0 .5rem; font-size: .95rem; }
+.pd-p { margin: 0 0 .6rem; font-size: .85rem; line-height: 1.6; }
+.pd-sinais, .pd-lista, .pd-melhorar { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.pd-lista li { font-size: .85rem; line-height: 1.55; }
+.pd-sinal { background: var(--surface2); border-radius: 3px; padding: .5rem .65rem; }
+.pd-s-topo { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
+.pd-s-nome { font-weight: 600; font-size: .85rem; flex: 1 1 auto; }
+.pd-s-lado { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
+.pd-s-nota { font-family: var(--mono); font-size: .8rem; font-weight: 600; }
+.pd-s-txt { font-size: .8rem; line-height: 1.55; margin-top: .3rem; }
+.pd-melhorar li { background: var(--surface2); border-radius: 3px; padding: .55rem .65rem; font-size: .85rem; line-height: 1.55; }
+.pd-dica { margin-top: .35rem; }
+.pd-ex { margin-top: .25rem; font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.pd-legenda { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
+.pd-chip { display: inline-block; font-family: var(--mono); font-size: .75rem; padding: .15rem .45rem; border-radius: 3px; color: var(--ink); }
+.pd-texto {
+  white-space: pre-wrap; font-size: .9rem; line-height: 1.75; overflow-wrap: anywhere;
+  background: var(--bg, #fff); border: 1px solid var(--border); border-radius: 4px; padding: .8rem .9rem;
+}
+.pd-texto mark { color: var(--ink); border-radius: 2px; padding: 0 .1em; }
+.m-formula   { background: rgba(192, 57, 43, .18);  box-shadow: inset 0 -2px 0 #b0352a; }
+.m-conectivo { background: rgba(41, 128, 185, .16); box-shadow: inset 0 -2px 0 #1f6391; }
+.m-contraste { background: rgba(230, 126, 34, .24); box-shadow: inset 0 -2px 0 #a14d0c; }
+.m-trio      { background: rgba(241, 196, 15, .30); box-shadow: inset 0 -2px 0 #8a6d00; }
+.m-gerundio  { background: rgba(211, 84, 0, .16);   box-shadow: inset 0 -2px 0 #9c4a0b; }
+.m-abertura  { background: rgba(142, 68, 173, .16); box-shadow: inset 0 -2px 0 #6c3483; }
+.m-ressalva  { background: rgba(127, 140, 141, .22); box-shadow: inset 0 -2px 0 #4d5656; }
+.m-humano    { background: rgba(39, 174, 96, .20);  box-shadow: inset 0 -2px 0 #176b3a; }
 
 .analisar-dica {
   font-family: var(--mono);

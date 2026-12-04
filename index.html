@@ -12,7 +12,7 @@
   />
 
   <!-- Estilos -->
-  <link rel="stylesheet" href="css/style.css?v=20261204b" />
+  <link rel="stylesheet" href="css/style.css?v=20261204d" />
 </head>
 <body>
 
@@ -163,6 +163,19 @@
 
     <!-- Nota de cada parte, quando o texto é longo demais para uma análise só -->
     <div class="partes-box" id="partes-box"></div>
+
+    <!-- Detalhe de uma parte: por que a nota, e o texto com os trechos marcados -->
+    <dialog class="parte-dialogo" id="parte-dialogo" aria-labelledby="pd-titulo">
+      <div class="pd-topo">
+        <h2 class="pd-titulo" id="pd-titulo">Parte</h2>
+        <div class="pd-nav">
+          <button type="button" class="btn btn-ghost btn-sm" id="pd-anterior">← Anterior</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="pd-proxima">Próxima →</button>
+          <button type="button" class="btn btn-primary btn-sm" id="pd-fechar">Fechar</button>
+        </div>
+      </div>
+      <div class="pd-corpo" id="pd-corpo"></div>
+    </dialog>
 
     <!-- Indicadores -->
     <div class="indicators" id="indicators">
@@ -390,9 +403,9 @@
 <script src="js/humanizer-local.js?v=20261004a"></script>
 <script src="js/zip.js?v=20261004a"></script>
 <script src="js/heuristics.js?v=20261004a"></script>
-<script src="js/heuristicas-texto.js?v=20261204"></script>
+<script src="js/heuristicas-texto.js?v=20261204c"></script>
 <script src="js/arquivo.js?v=20261204b"></script>
-<script src="js/app.js?v=20261204c"></script>
+<script src="js/app.js?v=20261204d"></script>
 <script src="js/code.js?v=20261004a"></script>
 <script src="js/report.js?v=20261028"></script>
 

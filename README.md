@@ -149,6 +149,13 @@ oralidade, ressalvas, primeira pessoa e dados concretos, estruturas de molde com
 Claude e 30% da heurística. Se a API recusar no meio (saldo zerado, por exemplo), a tela
 mostra a nota local e o motivo. A reescrita continua precisando da API.
 
+**Detalhe de cada parte:** clicar numa parte da lista "Nota de cada parte" (ou em "Texto
+inteiro", quando o texto é curto) abre uma janela com o porquê da nota (os seis sinais, do
+que mais subiu ao que mais puxou para humano, e a análise do Claude daquela parte, se houve),
+o que pode melhorar (uma dica por tipo de trecho, com exemplos tirados da própria parte) e o
+texto completo com os trechos marcados por cor. Só a prosa é marcada, como na nota: tabelas e
+títulos ficam de fora. A página orienta; não reescreve o texto.
+
 Calibração da heurística (dez/2026): exemplos humanos da página 26–28%, exemplo de IA 56%,
 dissertação de mestrado de 2016 (texto humano, anterior ao ChatGPT) média ~38%. Texto
 acadêmico formal pontua mais alto do que merece: não tem oralidade nem primeira pessoa.

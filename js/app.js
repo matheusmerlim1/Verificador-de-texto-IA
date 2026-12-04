@@ -26,6 +26,8 @@ const EXAMPLES = {
 /** Última análise, usada para comparar antes/depois da reescrita. */
 const TextState = {
   lastScore: null,
+  partes: [],        // última análise, parte a parte, para o detalhe
+  parteAtual: 0,
   original: '',
   forensics: null,
 };
@@ -214,6 +216,8 @@ async function analisarEmPartes(partes) {
  * com o Claude, 70% dele e 30% da heurística; sem ele, só a heurística.
  */
 function combinarTexto(local, ia, forensics, partes, erroIA) {
+  // Cada parte leva a própria heurística: é ela que explica a nota no detalhe da parte.
+  const hs = partes.length > 1 ? partes.map(t => HT.analisar(t)) : [local];
   let r;
   if (ia) {
     const notaIA = Math.round(Number(ia.score));
@@ -221,15 +225,18 @@ function combinarTexto(local, ia, forensics, partes, erroIA) {
     r = { ...ia, score: nota,
       analysis: (ia.analysis || '') + ` Nota final ${nota}%: 70% da análise do Claude (${notaIA}%) ` +
         `e 30% da heurística local (${local.score}%).` };
+    r.partes = ia.partes
+      ? ia.partes.map((p, i) => ({ ...p, h: hs[i], notaIA: p.score,
+          score: Math.round(p.score * 0.7 + hs[i].score * 0.3) }))
+      : [{ n: 1, texto: partes[0], palavras: countWords(partes[0]), h: local, r: ia, notaIA, score: nota }];
   } else {
     r = {
       score: local.score,
       indicators: local.signals.map(s => ({ name: s.name, score: s.score, description: s.note })),
       analysis: HT.resumo(local),
       suggestions: HT.sugestoes(local),
-      partes: partes.length > 1
-        ? partes.map((t, i) => ({ n: i + 1, texto: t, palavras: countWords(t), score: HT.analisar(t).score }))
-        : null,
+      partes: partes.map((t, i) => ({ n: i + 1, texto: t, palavras: countWords(t), h: hs[i], r: null,
+        notaIA: null, score: hs[i].score })),
     };
     r.aviso = erroIA
       ? `A análise do Claude não rodou: ${erroIA} A nota abaixo é só da heurística local.`
@@ -254,24 +261,138 @@ function mostrarAviso(msg) {
   el.style.display = msg ? 'block' : 'none';
 }
 
-/** Lista a nota de cada parte, com o começo do trecho para achar onde ela está. */
+/** Lista a nota de cada parte; clicar abre o detalhe com o porquê e os trechos marcados. */
 function mostrarPartes(partes) {
   const box = $('partes-box');
-  if (!partes || partes.length < 2) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  const linhas = partes.map(p => {
+  TextState.partes = partes || [];
+  if (!partes || !partes.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const unica = partes.length === 1;
+  const linhas = partes.map((p, i) => {
     const c = getColor(p.score);
     const v = getVerdict(p.score);
     const ini = p.texto.replace(/\s+/g, ' ').slice(0, 110);
-    return `<div class="parte-linha">
-      <span class="parte-num">Parte ${p.n} · ${p.palavras} palavras</span>
-      <span class="parte-trecho">“${escHtml(ini)}…”</span>
+    return `<button type="button" class="parte-linha" data-i="${i}">
+      <span class="parte-num">${unica ? 'Texto inteiro' : 'Parte ' + p.n} · ${p.palavras} palavras</span>
       <span class="parte-nota" style="color:${c}">${p.score}% · ${escHtml(v.label)}</span>
-    </div>`;
+      <span class="parte-trecho">“${escHtml(ini)}…”</span>
+      <span class="parte-ver">Ver o porquê e os trechos marcados ›</span>
+    </button>`;
   }).join('');
-  box.innerHTML = `<div class="ind-label">Nota de cada parte</div>
-    <div class="partes-nota">Texto longo: dividido em ${partes.length} partes nos parágrafos, para mostrar onde a nota sobe.</div>
+  box.innerHTML = `<div class="ind-label">${unica ? 'Trechos marcados' : 'Nota de cada parte'}</div>
+    <div class="partes-nota">${unica ? '' : `Texto longo: dividido em ${partes.length} partes nos parágrafos, para mostrar onde a nota sobe. `}` +
+    `Clique ${unica ? 'abaixo' : 'numa parte'} para ver por que a nota ficou assim, com o texto completo e os trechos que a subiram marcados.</div>
     ${linhas}`;
   box.style.display = 'block';
+  box.querySelectorAll('.parte-linha').forEach(b =>
+    b.addEventListener('click', () => abrirParte(Number(b.dataset.i))));
+}
+
+/** Texto da parte com os trechos da heurística marcados (tudo escapado). */
+function textoMarcado(texto) {
+  let html = '', pos = 0;
+  const contagem = {}, exemplos = {};
+  for (const t of HT.trechos(texto)) {
+    const tipo = HT.TIPOS[t.tipo];
+    const trecho = texto.slice(t.i, t.f);
+    contagem[t.tipo] = (contagem[t.tipo] || 0) + 1;
+    (exemplos[t.tipo] = exemplos[t.tipo] || []);
+    if (exemplos[t.tipo].length < 3 && !exemplos[t.tipo].includes(trecho)) exemplos[t.tipo].push(trecho);
+    html += escHtml(texto.slice(pos, t.i)) +
+      `<mark class="m-${t.tipo}" title="${escHtml(tipo.nome + ': ' + tipo.dica)}">${escHtml(trecho)}</mark>`;
+    pos = t.f;
+  }
+  html += escHtml(texto.slice(pos));
+  return { html, contagem, exemplos };
+}
+
+/** Abre o detalhe de uma parte: por que a nota, análise do Claude (se houver) e o texto marcado. */
+function abrirParte(i) {
+  const partes = TextState.partes || [];
+  const p = partes[i];
+  if (!p) return;
+  TextState.parteAtual = i;
+  const v = getVerdict(p.score);
+  const unica = partes.length === 1;
+  $('pd-titulo').textContent = `${unica ? 'Texto inteiro' : `Parte ${p.n} de ${partes.length}`} — ${p.score}% · ${v.label}`;
+  $('pd-anterior').disabled = i === 0;
+  $('pd-proxima').disabled = i === partes.length - 1;
+  $('pd-anterior').hidden = $('pd-proxima').hidden = unica;
+
+  const h = p.h || HT.analisar(p.texto);
+  const conta = p.r
+    ? `A nota da parte é 70% da análise do Claude (${p.notaIA}%) e 30% da heurística local (${h.score}%).`
+    : 'A nota é só da heurística local: a média ponderada dos seis sinais abaixo, do que mais puxou para cima ao que mais puxou para baixo.';
+  const sinais = [...h.signals].sort((a, b) => b.score * b.weight - a.score * a.weight).map(s => {
+    const c = getColor(s.score);
+    const lado = s.score >= 55 ? 'sobe a nota' : s.score <= 35 ? 'puxa para humano' : 'neutro';
+    return `<li class="pd-sinal">
+      <div class="pd-s-topo"><span class="pd-s-nome">${escHtml(s.name)}</span>
+        <span class="pd-s-lado">${lado}</span>
+        <span class="pd-s-nota" style="color:${c}">${s.score}%</span></div>
+      <div class="ind-mini-bar"><div class="ind-mini-fill" style="width:${s.score}%;background:${c}"></div></div>
+      <div class="pd-s-txt">${escHtml(s.note)}</div>
+    </li>`;
+  }).join('');
+
+  let claude = '';
+  if (p.r) {
+    const inds = (p.r.indicators || []).map(ind =>
+      `<li><b>${escHtml(ind.name)}</b> (${escHtml(ind.score)}%): ${escHtml(ind.description || ind.evidence || '')}</li>`).join('');
+    const sugs = (p.r.suggestions || []).map(x => `<li>${escHtml(typeof x === 'string' ? x : x.action || '')}</li>`).join('');
+    claude = `<section class="pd-bloco"><h3 class="pd-h">Análise do Claude para esta parte (${p.notaIA}%)</h3>
+      <p class="pd-p">${escHtml(p.r.analysis || '')}</p>
+      ${inds ? `<ul class="pd-lista">${inds}</ul>` : ''}
+      ${sugs ? `<div class="ind-label">O que o Claude sugere</div><ul class="pd-lista">${sugs}</ul>` : ''}</section>`;
+  }
+
+  const { html, contagem, exemplos } = textoMarcado(p.texto);
+  const ordem = Object.keys(HT.TIPOS).filter(t => contagem[t]);
+  const legenda = ordem.length
+    ? ordem.map(t => `<span class="pd-chip m-${t}" title="${escHtml(HT.TIPOS[t].dica)}">${escHtml(HT.TIPOS[t].nome)} · ${contagem[t]}</span>`).join('')
+    : '<span class="pd-p">Nenhum trecho marcado nesta parte.</span>';
+
+  // O que pode melhorar: a dica de cada tipo encontrado, do mais frequente ao menos, com exemplos desta parte.
+  const melhorar = ordem.filter(t => HT.TIPOS[t].lado === 'ia').sort((a, b) => contagem[b] - contagem[a]);
+  const sinal = Object.fromEntries(h.signals.map(s => [s.name, s]));
+  const extras = [];
+  if (sinal['Uniformidade de Frases'] && sinal['Uniformidade de Frases'].score >= 55)
+    extras.push('<li><b>Tamanho das frases</b>: as frases têm tamanho parecido demais. Alterne frases curtas e diretas com outras mais longas.</li>');
+  if (sinal['Experiência Pessoal'] && sinal['Experiência Pessoal'].score >= 55)
+    extras.push('<li><b>Relato próprio</b>: inclua o que foi visto e feito de fato (o teste que falhou, a decisão e o porquê, números do próprio trabalho).</li>');
+  const melhorarHtml = melhorar.length || extras.length
+    ? `<section class="pd-bloco"><h3 class="pd-h">O que pode melhorar nesta parte</h3>
+        <p class="pd-p">Pontos para você revisar, do mais frequente ao menos. São orientações de escrita: a página não reescreve o texto.</p>
+        <ul class="pd-melhorar">${melhorar.map(t => `<li>
+          <span class="pd-chip m-${t}">${escHtml(HT.TIPOS[t].nome)} · ${contagem[t]}</span>
+          <div class="pd-dica">${escHtml(HT.TIPOS[t].dica)}</div>
+          <div class="pd-ex">Nesta parte: ${exemplos[t].map(e => `“${escHtml(e.trim())}”`).join(' · ')}</div>
+        </li>`).join('')}${extras.join('')}</ul></section>`
+    : '';
+
+  $('pd-corpo').innerHTML = `
+    <section class="pd-bloco"><h3 class="pd-h">Por que ${p.score}%</h3>
+      <p class="pd-p">${conta}</p>
+      <ul class="pd-sinais">${sinais}</ul></section>
+    ${claude}
+    ${melhorarHtml}
+    <section class="pd-bloco"><h3 class="pd-h">Texto completo com os trechos marcados</h3>
+      <p class="pd-p">Em cor quente: o que subiu a nota. Em verde: o que puxa para humano.
+        A variação do tamanho das frases não tem trecho para marcar; ela aparece nos sinais acima.</p>
+      <div class="pd-legenda">${legenda}</div>
+      <div class="pd-texto">${html}</div></section>`;
+  const dlg = $('parte-dialogo');
+  if (!dlg.open) dlg.showModal();
+  $('pd-corpo').scrollTop = 0;
+}
+
+function initParteDialogo() {
+  const dlg = $('parte-dialogo');
+  if (!dlg) return;
+  $('pd-fechar').addEventListener('click', () => dlg.close());
+  $('pd-anterior').addEventListener('click', () => abrirParte((TextState.parteAtual || 0) - 1));
+  $('pd-proxima').addEventListener('click', () => abrirParte((TextState.parteAtual || 0) + 1));
+  // Clique no fundo escurecido fecha (o alvo é o próprio dialog, fora da caixa).
+  dlg.addEventListener('click', ev => { if (ev.target === dlg) dlg.close(); });
 }
 
 // ════════════════════════════════════════════════
@@ -645,6 +766,7 @@ function initRewriteButton() {
 document.addEventListener('DOMContentLoaded', () => {
   initTextarea();
   initArquivo();
+  initParteDialogo();
   initExamples();
   initAnalyzeButton();
   initRewriteButton();
