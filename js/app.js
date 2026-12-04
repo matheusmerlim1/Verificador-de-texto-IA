@@ -58,6 +58,11 @@ function initTextarea() {
 function updateAnalyzeBtn() {
   const words = countWords($('txt').value);
   $('btn-analyze').disabled = !(words >= MIN_WORDS && App.keyOk);
+  // Sem isto o botão fica cinza sem explicação: o motivo mais comum é a chave que falta.
+  let dica = '';
+  if (words > 0 && words < MIN_WORDS) dica = `O Analisar libera a partir de ${MIN_WORDS} palavras.`;
+  else if (words >= MIN_WORDS && !App.keyOk) dica = 'Falta a chave da API: cole a sua no campo "Chave API" no alto da página para liberar o Analisar.';
+  $('analisar-dica').textContent = dica;
 }
 
 // ════════════════════════════════════════════════
