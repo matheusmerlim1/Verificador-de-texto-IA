@@ -94,11 +94,13 @@ detector-ia/
 │   ├── forensics.js             ← rastros técnicos (offline, determinístico)
 │   ├── humanizer.js             ← 25 padrões e prompt de reescrita
 │   ├── heuristics.js            ← análise estática de código (offline)
+│   ├── arquivo.js               ← lê .docx, .pdf e .txt para o modo Texto
 │   ├── app.js                   ← modo Texto
 │   ├── code.js                  ← modo Código
 │   └── report.js                ← relatório e exportação
 ├── vendor/
-│   └── avoid-ai-writing/        ← motor de detecção em inglês (MIT)
+│   ├── avoid-ai-writing/        ← motor de detecção em inglês (MIT)
+│   └── pdfjs/                   ← pdf.js 3.11 da Mozilla (Apache-2.0), leitura de PDF
 ├── skills/
 │   └── humanizer/               ← skill original em Markdown (MIT)
 └── .githooks/pre-commit         ← bloqueia commit que contenha chave
@@ -128,9 +130,15 @@ python3 -m http.server 8080   # ou:  npx serve .
 
 ## Modo Texto
 
-1. Cole o texto (mínimo de 20 palavras; 100+ dá resultado mais estável).
+1. Cole o texto (mínimo de 20 palavras; 100+ dá resultado mais estável), ou use
+   **Abrir arquivo** (ou arraste para a caixa) um `.docx`, `.pdf` ou `.txt`. O arquivo é
+   lido no próprio navegador; o PDF precisa ter texto selecionável (escaneado não serve).
+   Confira o texto antes de analisar: capa, sumário e referências entram junto.
 2. **Analisar** → pontuação de 0 a 100, cinco indicadores linguísticos,
-   análise em prosa e sugestões concretas de alteração.
+   análise em prosa e sugestões concretas de alteração. Texto com mais de 8.000
+   caracteres (um TCC, por exemplo) é dividido em partes nos parágrafos: cada parte é
+   analisada e a nota geral é a média ponderada pelo número de palavras, com a nota
+   de cada parte listada. A reescrita fica desligada nesse caso.
 3. **Reescrever para reduzir IA** → gera uma versão revisada, escolhendo o registro
    (original, acadêmico, profissional ou coloquial).
 4. **Usar e reanalisar** → substitui o texto e roda a análise de novo, mostrando
@@ -328,6 +336,9 @@ Este projeto incorpora duas skills de terceiros, ambas MIT:
   Conor Bronsdon. Motor de detecção em JavaScript, usado como está em
   `vendor/avoid-ai-writing/patterns.js`. Cobre inglês; o português é tratado
   por `js/forensics.js`.
+
+A leitura de PDF usa o [pdf.js](https://github.com/mozilla/pdf.js) 3.11.174
+(Apache-2.0, licença em `vendor/pdfjs/LICENSE`), carregado só quando um PDF é aberto.
 
 Os padrões de ambas remontam a
 ["Signs of AI writing"](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing),

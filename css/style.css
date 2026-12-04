@@ -1389,3 +1389,45 @@ summary { min-height: 24px; }
 }
 /* o <main> recebe foco só pelo "Pular para o conteúdo"; contorno em volta da página inteira não ajuda */
 #conteudo:focus, #conteudo:focus-visible { outline: none !important; }
+
+/* ── Abrir arquivo (Word, PDF, .txt) ── */
+.txt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+  margin-bottom: .4rem;
+}
+.txt-head .field-label { margin-bottom: 0; }
+textarea.arrastando { border-color: var(--laranja-texto); border-style: dashed; }
+.arquivo-status {
+  font-family: var(--mono);
+  font-size: .75rem;
+  color: var(--muted);
+  margin-top: .35rem;
+  min-height: 1em;
+}
+.arquivo-status.erro { color: var(--accent-texto); }
+
+/* ── Nota por parte (texto longo) ── */
+.partes-box {
+  display: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: .95rem 1rem;
+}
+.partes-nota { font-size: .8rem; color: var(--muted); margin: .2rem 0 .6rem; line-height: 1.5; }
+.parte-linha {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .2rem .7rem;
+  align-items: baseline;
+  padding: .45rem 0;
+  border-top: 1px solid var(--border);
+}
+.parte-num { font-family: var(--mono); font-size: .75rem; color: var(--muted); white-space: nowrap; }
+.parte-trecho { order: 3; flex: 1 1 100%; font-size: .8rem; color: var(--ink); overflow-wrap: anywhere; }
+.parte-nota { font-family: var(--mono); font-size: .75rem; font-weight: 600; white-space: nowrap; }

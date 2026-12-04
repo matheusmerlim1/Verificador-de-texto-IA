@@ -45,6 +45,7 @@ function initTextarea() {
   $('btn-clear').addEventListener('click', () => {
     txtEl.value = '';
     wcEl.textContent = '0';
+    mostrarStatusArquivo('');
     TextState.lastScore = null;
     TextState.original = '';
     updateAnalyzeBtn();
@@ -57,6 +58,170 @@ function initTextarea() {
 function updateAnalyzeBtn() {
   const words = countWords($('txt').value);
   $('btn-analyze').disabled = !(words >= MIN_WORDS && App.keyOk);
+}
+
+// ════════════════════════════════════════════════
+//  ABRIR ARQUIVO (Word, PDF, .txt) — leitura em arquivo.js
+// ════════════════════════════════════════════════
+function mostrarStatusArquivo(msg, erro = false) {
+  const el = $('arquivo-status');
+  el.textContent = msg;
+  el.classList.toggle('erro', erro);
+}
+
+async function carregarArquivo(file) {
+  if (!file) return;
+  const btn = $('btn-abrir-arquivo');
+  btn.disabled = true;
+  mostrarStatusArquivo(`Lendo ${file.name}...`);
+  try {
+    const r = await lerArquivoTexto(file);
+    $('txt').value = r.texto;
+    $('txt').dispatchEvent(new Event('input'));
+    TextState.lastScore = null;
+    resetUI();
+    const palavras = countWords(r.texto);
+    const partes = dividirEmPartes(r.texto).length;
+    mostrarStatusArquivo(
+      `${file.name} (${r.tipo}${r.paginas ? `, ${r.paginas} página${r.paginas > 1 ? 's' : ''}` : ''}): ` +
+      `${palavras.toLocaleString('pt-BR')} palavras` +
+      (partes > 1 ? ` — será analisado em ${partes} partes` : '') + '. Confira o texto e clique em Analisar.');
+  } catch (err) {
+    mostrarStatusArquivo(err.message, true);
+    console.error('[arquivo]', err);
+  }
+  btn.disabled = false;
+}
+
+function initArquivo() {
+  const input = $('arquivo-input');
+  $('btn-abrir-arquivo').addEventListener('click', () => input.click());
+  input.addEventListener('change', () => {
+    carregarArquivo(input.files[0]);
+    input.value = '';   // permite abrir o mesmo arquivo de novo
+  });
+
+  // Arrastar o arquivo para a caixa de texto
+  const alvo = $('txt');
+  const temArquivo = ev => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files');
+  alvo.addEventListener('dragover', ev => {
+    if (!temArquivo(ev)) return;
+    ev.preventDefault();
+    alvo.classList.add('arrastando');
+  });
+  alvo.addEventListener('dragleave', () => alvo.classList.remove('arrastando'));
+  alvo.addEventListener('drop', ev => {
+    alvo.classList.remove('arrastando');
+    if (!temArquivo(ev)) return;
+    ev.preventDefault();
+    carregarArquivo(ev.dataTransfer.files[0]);
+  });
+}
+
+// ════════════════════════════════════════════════
+//  TEXTO LONGO — divisão em partes
+// ════════════════════════════════════════════════
+/** O prompt leva até 8000 caracteres; acima disso o texto é analisado em partes. */
+const PARTE_MAX = 7500;
+
+/** Divide nos parágrafos (ou, num parágrafo enorme, nas frases) em blocos de até PARTE_MAX. */
+function dividirEmPartes(texto, max = PARTE_MAX) {
+  texto = texto.trim();
+  if (texto.length <= 8000) return [texto];
+  const pedacos = [];
+  for (const par of texto.split(/\n+/)) {
+    if (par.length <= max) { pedacos.push(par); continue; }
+    let buf = '';
+    for (const fr of par.split(/(?<=[.!?])\s+/)) {
+      if (buf && buf.length + fr.length + 1 > max) { pedacos.push(buf); buf = ''; }
+      buf = buf ? buf + ' ' + fr : fr;
+      while (buf.length > max) { pedacos.push(buf.slice(0, max)); buf = buf.slice(max); }
+    }
+    if (buf) pedacos.push(buf);
+  }
+  const partes = [];
+  let atual = '';
+  for (const p of pedacos) {
+    if (atual && atual.length + p.length + 1 > max) { partes.push(atual); atual = ''; }
+    atual = atual ? atual + '\n' + p : p;
+  }
+  if (atual) {
+    // Sobra muito curta não vale uma análise própria: vai junto da parte anterior.
+    if (partes.length && countWords(atual) < 120) partes[partes.length - 1] += '\n' + atual;
+    else partes.push(atual);
+  }
+  return partes;
+}
+
+/**
+ * Analisa cada parte e junta numa nota só: média dos scores ponderada pelo número
+ * de palavras de cada parte, o mesmo para cada indicador.
+ */
+async function analisarEmPartes(partes) {
+  const res = [];
+  for (let i = 0; i < partes.length; i++) {
+    showLoading(`ANALISANDO PARTE ${i + 1} DE ${partes.length}...`);
+    const f = runForensics(partes[i], { mode: 'text' });
+    let r;
+    try {
+      r = await callClaudeJSON(buildPrompt(partes[i], f), { maxTokens: 1500, etapa: 'análise de texto' });
+    } catch (err) {
+      err.message = `Parte ${i + 1} de ${partes.length}: ${err.message}`;
+      throw err;
+    }
+    res.push({ n: i + 1, texto: partes[i], palavras: countWords(partes[i]), score: Math.round(Number(r.score) || 0), r });
+  }
+
+  const pesoTotal = res.reduce((s, p) => s + p.palavras, 0) || 1;
+  const media = val => res.reduce((s, p) => s + val(p) * p.palavras, 0) / pesoTotal;
+  const maior = res.reduce((a, b) => (b.score > a.score ? b : a));
+
+  const nomes = [];
+  res.forEach(p => (p.r.indicators || []).forEach(ind => { if (!nomes.includes(ind.name)) nomes.push(ind.name); }));
+  const indicators = nomes.map(nome => {
+    const doNome = p => (p.r.indicators || []).find(x => x.name === nome);
+    const comNome = res.filter(doNome);
+    const pior = comNome.reduce((a, b) => (doNome(b).score > doNome(a).score ? b : a));
+    const peso = comNome.reduce((s, p) => s + p.palavras, 0) || 1;
+    return {
+      name: nome,
+      score: Math.round(comNome.reduce((s, p) => s + (Number(doNome(p).score) || 0) * p.palavras, 0) / peso),
+      description: `Média das ${comNome.length} partes; mais alto na parte ${pior.n} (${doNome(pior).score}%): ${doNome(pior).description}`,
+    };
+  });
+
+  const suggestions = [...res].sort((a, b) => b.score - a.score)
+    .flatMap(p => (p.r.suggestions || []).slice(0, 2).map(s => `[Parte ${p.n}] ${s}`))
+    .slice(0, 6);
+
+  return {
+    score: Math.round(media(p => p.score)),
+    indicators,
+    analysis: `Texto analisado em ${res.length} partes; a nota geral é a média ponderada pelo número de palavras de cada parte. ` +
+      `A parte com a nota mais alta foi a ${maior.n} (${maior.score}%): ${maior.r.analysis || ''}`,
+    suggestions,
+    partes: res,
+  };
+}
+
+/** Lista a nota de cada parte, com o começo do trecho para achar onde ela está. */
+function mostrarPartes(partes) {
+  const box = $('partes-box');
+  if (!partes || partes.length < 2) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const linhas = partes.map(p => {
+    const c = getColor(p.score);
+    const v = getVerdict(p.score);
+    const ini = p.texto.replace(/\s+/g, ' ').slice(0, 110);
+    return `<div class="parte-linha">
+      <span class="parte-num">Parte ${p.n} · ${p.palavras} palavras</span>
+      <span class="parte-trecho">“${escHtml(ini)}…”</span>
+      <span class="parte-nota" style="color:${c}">${p.score}% · ${escHtml(v.label)}</span>
+    </div>`;
+  }).join('');
+  box.innerHTML = `<div class="ind-label">Nota de cada parte</div>
+    <div class="partes-nota">O texto passou de 8.000 caracteres, o limite de uma análise, e foi dividido em ${partes.length} partes nos parágrafos.</div>
+    ${linhas}`;
+  box.style.display = 'block';
 }
 
 // ════════════════════════════════════════════════
@@ -83,6 +248,7 @@ function resetUI() {
   hide('rewrite-box');
   hide('text-actions');
   hide('trace-box');
+  hide('partes-box');
 }
 
 function showLoading(msg = 'ANALISANDO PADRÕES LINGUÍSTICOS...') {
@@ -93,6 +259,7 @@ function showLoading(msg = 'ANALISANDO PADRÕES LINGUÍSTICOS...') {
   hide('indicators');
   hide('analysis-box');
   hide('text-actions');
+  hide('partes-box');
 }
 
 function showError(msg) {
@@ -289,10 +456,19 @@ function initAnalyzeButton() {
       // Varredura local primeiro: é instantânea, gratuita e não depende da API.
       const forensics = runForensics(text, { mode: 'text' });
       TextState.forensics = forensics;
-      const result = await callClaudeJSON(buildPrompt(text, forensics),
-        { maxTokens: 1500, etapa: 'análise de texto' });
+      const partes = dividirEmPartes(text);
+      const result = partes.length > 1
+        ? await analisarEmPartes(partes)
+        : await callClaudeJSON(buildPrompt(text, forensics),
+            { maxTokens: 1500, etapa: 'análise de texto' });
       showResults(result);
+      mostrarPartes(result.partes);
       showTraces(forensics);
+      if (partes.length > 1) {
+        // A reescrita devolve o texto inteiro numa resposta só: não cabe num texto deste tamanho.
+        $('btn-rewrite').disabled = true;
+        $('btn-rewrite').title = 'A reescrita só aceita textos de até 8.000 caracteres; cole um trecho para reescrever.';
+      }
     } catch (err) {
       showError(err.message);
       console.error('[analyze]', err);
@@ -403,6 +579,7 @@ function initRewriteButton() {
 // ════════════════════════════════════════════════
 document.addEventListener('DOMContentLoaded', () => {
   initTextarea();
+  initArquivo();
   initExamples();
   initAnalyzeButton();
   initRewriteButton();

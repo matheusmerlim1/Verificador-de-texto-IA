@@ -12,7 +12,7 @@
   />
 
   <!-- Estilos -->
-  <link rel="stylesheet" href="css/style.css?v=20261028" />
+  <link rel="stylesheet" href="css/style.css?v=20261204" />
 </head>
 <body>
 
@@ -84,11 +84,16 @@
   <div class="input-side">
 
     <div>
-      <label class="field-label" for="txt">Texto para análise</label>
+      <div class="txt-head">
+        <label class="field-label" for="txt">Texto para análise</label>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-abrir-arquivo"><span aria-hidden="true">📂</span> Abrir arquivo (Word, PDF ou .txt)</button>
+        <input type="file" id="arquivo-input" accept=".docx,.pdf,.txt,.md" hidden />
+      </div>
       <textarea
         id="txt"
-        placeholder="Cole aqui o texto que deseja analisar. Recomendado: mínimo 100 palavras para maior precisão na análise..."
+        placeholder="Cole aqui o texto que deseja analisar, abra um arquivo pelo botão acima ou arraste um .docx, .pdf ou .txt para cá. Recomendado: mínimo 100 palavras para maior precisão na análise..."
       ></textarea>
+      <div class="arquivo-status" id="arquivo-status" role="status"></div>
     </div>
 
     <div class="controls">
@@ -154,6 +159,9 @@
         <span>IA</span>
       </div>
     </div>
+
+    <!-- Nota de cada parte, quando o texto é longo demais para uma análise só -->
+    <div class="partes-box" id="partes-box"></div>
 
     <!-- Indicadores -->
     <div class="indicators" id="indicators">
@@ -381,7 +389,8 @@
 <script src="js/humanizer-local.js?v=20261004a"></script>
 <script src="js/zip.js?v=20261004a"></script>
 <script src="js/heuristics.js?v=20261004a"></script>
-<script src="js/app.js?v=20261028"></script>
+<script src="js/arquivo.js?v=20261204"></script>
+<script src="js/app.js?v=20261204"></script>
 <script src="js/code.js?v=20261004a"></script>
 <script src="js/report.js?v=20261028"></script>
 
