@@ -142,11 +142,21 @@ let pdfjsPronto = null;
 function carregarPdfjs() {
   if (!pdfjsPronto) {
     pdfjsPronto = (async () => {
-      await carregarScript(`vendor/pdfjs/pdf.worker.min.js?v=${PDFJS_VER}`);
-      await carregarScript(`vendor/pdfjs/pdf.min.js?v=${PDFJS_VER}`);
+      // Cópia local primeiro; sem ela (como no artifact do claude.ai), a mesma versão no cdnjs.
+      const bases = ['vendor/pdfjs/', `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VER}/`];
+      let base = null, ultimoErro = null;
+      for (const b of bases) {
+        try {
+          await carregarScript(`${b}pdf.worker.min.js?v=${PDFJS_VER}`);
+          await carregarScript(`${b}pdf.min.js?v=${PDFJS_VER}`);
+          base = b;
+          break;
+        } catch (e) { ultimoErro = e; }
+      }
+      if (!base) throw ultimoErro;
       const lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
       if (!lib) throw new Error('O leitor de PDF não carregou.');
-      lib.GlobalWorkerOptions.workerSrc = `vendor/pdfjs/pdf.worker.min.js?v=${PDFJS_VER}`;
+      lib.GlobalWorkerOptions.workerSrc = `${base}pdf.worker.min.js?v=${PDFJS_VER}`;
       return lib;
     })().catch(e => { pdfjsPronto = null; throw e; });
   }

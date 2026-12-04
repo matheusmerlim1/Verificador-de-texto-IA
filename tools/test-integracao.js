@@ -651,8 +651,16 @@ const ERRO_WS = 'Esta chave é da organização e não de um workspace: preencha
     await rodar(`document.getElementById('btn-analyze').click()`);
     exigir(await esperarPor(`getComputedStyle(document.getElementById('gauge-wrap')).display !== 'none'`),
       "o medidor do modo texto não apareceu");
-    exigir(await rodar(`document.getElementById('gauge-score').textContent.includes('88')`),
-      "o percentual da resposta não chegou ao medidor");
+    // Como no modo Código, a nota final é 70% do Claude e 30% da heurística local.
+    exigir(await rodar(`(() => {
+      const t = document.getElementById('txt').value.trim();
+      const esperado = Math.round(88 * 0.7 + HT.analisar(t).score * 0.3);
+      const f = runForensics(t, { mode: 'text' });
+      const comRastro = f.conclusive ? Math.max(esperado, 95)
+        : f.score > 0 ? Math.min(100, Math.round(esperado + f.score * 0.15)) : esperado;
+      return document.getElementById('gauge-score').textContent === comRastro + '%'
+        && document.getElementById('analysis-text').textContent.includes('Claude (88%)');
+    })()`), "o percentual da resposta não chegou ao medidor (70% Claude + 30% heurística)");
 
     await rodar(`document.getElementById('btn-rewrite').click()`);
     exigir(await esperarPor(`getComputedStyle(document.getElementById('rewrite-box')).display !== 'none'`),

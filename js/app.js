@@ -57,11 +57,11 @@ function initTextarea() {
 
 function updateAnalyzeBtn() {
   const words = countWords($('txt').value);
-  $('btn-analyze').disabled = !(words >= MIN_WORDS && App.keyOk);
-  // Sem isto o botão fica cinza sem explicação: o motivo mais comum é a chave que falta.
+  // Como no modo Código: sem chave, a análise sai só pela heurística local.
+  $('btn-analyze').disabled = words < MIN_WORDS;
   let dica = '';
   if (words > 0 && words < MIN_WORDS) dica = `O Analisar libera a partir de ${MIN_WORDS} palavras.`;
-  else if (words >= MIN_WORDS && !App.keyOk) dica = 'Falta a chave da API: cole a sua no campo "Chave API" no alto da página para liberar o Analisar.';
+  else if (words >= MIN_WORDS && !App.keyOk) dica = 'Sem chave da API: a análise sai só pela heurística local (gratuita e menos precisa). Para a análise do Claude, cole a chave no alto da página.';
   $('analisar-dica').textContent = dica;
 }
 
@@ -209,6 +209,51 @@ async function analisarEmPartes(partes) {
   };
 }
 
+/**
+ * Junta a heurística local e a análise do Claude, do mesmo jeito que o modo Código:
+ * com o Claude, 70% dele e 30% da heurística; sem ele, só a heurística.
+ */
+function combinarTexto(local, ia, forensics, partes, erroIA) {
+  let r;
+  if (ia) {
+    const notaIA = Math.round(Number(ia.score));
+    const nota = Math.round(notaIA * 0.7 + local.score * 0.3);
+    r = { ...ia, score: nota,
+      analysis: (ia.analysis || '') + ` Nota final ${nota}%: 70% da análise do Claude (${notaIA}%) ` +
+        `e 30% da heurística local (${local.score}%).` };
+  } else {
+    r = {
+      score: local.score,
+      indicators: local.signals.map(s => ({ name: s.name, score: s.score, description: s.note })),
+      analysis: HT.resumo(local),
+      suggestions: HT.sugestoes(local),
+      partes: partes.length > 1
+        ? partes.map((t, i) => ({ n: i + 1, texto: t, palavras: countWords(t), score: HT.analisar(t).score }))
+        : null,
+    };
+    r.aviso = erroIA
+      ? `A análise do Claude não rodou: ${erroIA} A nota abaixo é só da heurística local.`
+      : 'Sem chave da API: a nota é só da heurística local (gratuita, offline e menos precisa). Com a chave, o Claude entra com 70% da nota.';
+  }
+  // Rastro material não entra na média: ele a substitui (mesma regra do modo Código).
+  if (forensics && forensics.conclusive) r.score = Math.max(r.score, 95);
+  else if (forensics && forensics.score > 0) r.score = Math.min(100, Math.round(r.score + forensics.score * 0.15));
+  return r;
+}
+
+/** Aviso no alto da análise: de onde veio a nota e por que a API não entrou. */
+function mostrarAviso(msg) {
+  let el = $('analise-aviso');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'analise-aviso';
+    el.className = 'rw-audit warn analise-aviso';
+    $('analysis-box').insertBefore(el, $('analysis-box').firstChild);
+  }
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+
 /** Lista a nota de cada parte, com o começo do trecho para achar onde ela está. */
 function mostrarPartes(partes) {
   const box = $('partes-box');
@@ -224,7 +269,7 @@ function mostrarPartes(partes) {
     </div>`;
   }).join('');
   box.innerHTML = `<div class="ind-label">Nota de cada parte</div>
-    <div class="partes-nota">O texto passou de 8.000 caracteres, o limite de uma análise, e foi dividido em ${partes.length} partes nos parágrafos.</div>
+    <div class="partes-nota">Texto longo: dividido em ${partes.length} partes nos parágrafos, para mostrar onde a nota sobe.</div>
     ${linhas}`;
   box.style.display = 'block';
 }
@@ -445,10 +490,6 @@ function initAnalyzeButton() {
   $('btn-analyze').addEventListener('click', async () => {
     const text = $('txt').value.trim();
     if (countWords(text) < MIN_WORDS) return;
-    if (!App.keyOk) {
-      showError('Insira uma chave de API válida antes de analisar.');
-      return;
-    }
 
     const btn = $('btn-analyze');
     btn.disabled = true;
@@ -462,14 +503,33 @@ function initAnalyzeButton() {
       const forensics = runForensics(text, { mode: 'text' });
       TextState.forensics = forensics;
       const partes = dividirEmPartes(text);
-      const result = partes.length > 1
-        ? await analisarEmPartes(partes)
-        : await callClaudeJSON(buildPrompt(text, forensics),
-            { maxTokens: 1500, etapa: 'análise de texto' });
+      // Heurística local: sempre roda, de graça, e segura a análise quando a API falha.
+      const local = HT.analisar(text);
+
+      let ia = null, erroIA = '';
+      if (App.keyOk) {
+        try {
+          ia = partes.length > 1
+            ? await analisarEmPartes(partes)
+            : await callClaudeJSON(buildPrompt(text, forensics),
+                { maxTokens: 1500, etapa: 'análise de texto' });
+          if (!ia || !Number.isFinite(Number(ia.score))) throw new Error('A resposta do Claude veio sem nota.');
+        } catch (err) {
+          console.error('[analyze]', err);
+          ia = null;
+          erroIA = err.message;
+        }
+      }
+
+      const result = combinarTexto(local, ia, forensics, partes, erroIA);
       showResults(result);
+      mostrarAviso(result.aviso);
       mostrarPartes(result.partes);
       showTraces(forensics);
-      if (partes.length > 1) {
+      if (!ia) {
+        $('btn-rewrite').disabled = true;
+        $('btn-rewrite').title = 'A reescrita usa o Claude: precisa da chave da API com saldo.';
+      } else if (partes.length > 1) {
         // A reescrita devolve o texto inteiro numa resposta só: não cabe num texto deste tamanho.
         $('btn-rewrite').disabled = true;
         $('btn-rewrite').title = 'A reescrita só aceita textos de até 8.000 caracteres; cole um trecho para reescrever.';

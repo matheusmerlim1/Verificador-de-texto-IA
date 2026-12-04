@@ -41,14 +41,31 @@ const EMBEDDED_KEY = typeof CFG.apiKey === 'string' && CFG.apiKey.startsWith('sk
  */
 const PRIVATE_BUILD = CFG.privateBuild === true;
 
+/**
+ * localStorage pode não existir ou lançar exceção (modo privado, página dentro de um
+ * artifact do Claude). Lido direto no topo do arquivo, isso derrubava a página inteira.
+ */
+const Guardado = {
+  ler(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  gravar(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* sem armazenamento */ } },
+};
+
+/**
+ * Dentro de um artifact do claude.ai a página pode perguntar ao Claude pela conta de quem
+ * a abriu (capacidade "sample"): não precisa de chave nem de crédito na API. Fora dele,
+ * window.claude não existe e tudo segue pela API, como sempre.
+ */
+let CONTA_CLAUDE = null;
+
 const App = {
   // Chave cadastrada tem precedência sobre o que estiver no localStorage.
-  apiKey: EMBEDDED_KEY ? CFG.apiKey : (localStorage.getItem(LS_KEY) || ''),
-  model:  localStorage.getItem(LS_MODEL) || CFG.model || DEFAULT_MODEL,
+  apiKey: EMBEDDED_KEY ? CFG.apiKey : (Guardado.ler(LS_KEY) || ''),
+  model:  Guardado.ler(LS_MODEL) || CFG.model || DEFAULT_MODEL,
   // Só é necessário quando a chave é da organização e não de um workspace.
-  workspaceId: CFG.workspaceId || localStorage.getItem(LS_WS) || '',
+  workspaceId: CFG.workspaceId || Guardado.ler(LS_WS) || '',
   embedded: EMBEDDED_KEY,
   get keyOk() {
+    if (CONTA_CLAUDE) return true;
     return this.apiKey.startsWith('sk-ant') && this.apiKey.length > 20;
   },
 };
@@ -128,7 +145,7 @@ function pedirWorkspace() {
  */
 function definirWorkspace(valor) {
   App.workspaceId = String(valor || '').trim();
-  try { localStorage.setItem(LS_WS, App.workspaceId); } catch (_) { /* modo privado */ }
+  Guardado.gravar(LS_WS, App.workspaceId);
   const ws = document.getElementById('workspace-input');
   if (ws) {
     ws.value = App.workspaceId;
@@ -151,7 +168,7 @@ function initApiKey() {
   sel.value = App.model;
   sel.addEventListener('change', () => {
     App.model = sel.value;
-    localStorage.setItem(LS_MODEL, App.model);
+    Guardado.gravar(LS_MODEL, App.model);
   });
 
   // ── Modo chave cadastrada ──────────────────────────────────
@@ -201,7 +218,7 @@ function initApiKey() {
 
   input.addEventListener('input', () => {
     App.apiKey = input.value.trim();
-    localStorage.setItem(LS_KEY, App.apiKey);
+    Guardado.gravar(LS_KEY, App.apiKey);
     setKeyStatus();
     document.dispatchEvent(new CustomEvent('apikeychange'));
   });
@@ -220,7 +237,7 @@ function initApiKey() {
     ws.value = App.workspaceId;
     ws.addEventListener('input', () => {
       App.workspaceId = ws.value.trim();
-      localStorage.setItem(LS_WS, App.workspaceId);
+      Guardado.gravar(LS_WS, App.workspaceId);
     });
   }
 
@@ -524,7 +541,54 @@ function montarErro(dica, detalhe, requestId) {
   return err;
 }
 
+/** Pergunta ao Claude pela conta de quem abriu o artifact, no lugar da API. */
+async function perguntarPelaConta(prompt, opts = {}) {
+  const comecou = Date.now();
+  const entrada = opts.system ? opts.system + String.fromCharCode(10, 10) + prompt : prompt;
+  try {
+    const r = await CONTA_CLAUDE(entrada, { signal: opts.signal, modelTier: 'default' });
+    registrarDiag({ status: 'conta do Claude', ms: Date.now() - comecou,
+      etapa: opts.etapa || 'chamada ao Claude', alvo: opts.alvo || '', mandouWorkspace: 'não se aplica',
+      detalhe: r.truncated ? 'resposta cortada no limite de tamanho' : '' });
+    return String(r.text || '').trim();
+  } catch (e) {
+    const codigo = e && e.code;
+    registrarDiag({ status: 'conta do Claude: ' + (codigo || 'erro'), ms: Date.now() - comecou,
+      etapa: opts.etapa || 'chamada ao Claude', alvo: opts.alvo || '', mandouWorkspace: 'não se aplica',
+      erro: String(e && e.message || e) });
+    if (codigo === 'not_granted') {
+      throw comoFatal(montarErro('A página não recebeu permissão para usar o Claude. Recarregue '
+        + 'e aceite o pedido de permissão que aparece na primeira análise.', e.message, ''));
+    }
+    if (codigo === 'rate_limited') {
+      throw comoFatal(montarErro('Limite de uso da sua conta do Claude atingido por agora. '
+        + 'Espere um pouco e analise de novo.', e.message, ''));
+    }
+    throw montarErro('O Claude não respondeu.', String(e && e.message || e), '');
+  }
+}
+
+/** Liga o modo "conta do Claude" quando a página roda dentro de um artifact. */
+function ligarContaClaude() {
+  if (typeof window === 'undefined' || !window.claude || typeof window.claude.use !== 'function') return;
+  window.claude.use('sample').then(s => {
+    if (!s) return;
+    CONTA_CLAUDE = s;
+    const bar = document.querySelector('.apikey-bar');
+    if (bar) {
+      bar.classList.add('embedded');
+      bar.innerHTML =
+        '<span class="apikey-label">Sua conta do Claude</span>' +
+        '<span class="apikey-badge ok">Pronto para analisar</span>' +
+        '<span class="apikey-hint">A análise usa a conta de quem abriu esta página no claude.ai: '
+        + 'não precisa de chave nem de crédito na API.</span>';
+    }
+    document.dispatchEvent(new CustomEvent('apikeychange'));
+  }).catch(() => { /* sem a capacidade: segue pela API */ });
+}
+
 async function callClaude(prompt, opts = {}) {
+  if (CONTA_CLAUDE) return perguntarPelaConta(prompt, opts);
   const body = {
     model:      App.model,
     max_tokens: opts.maxTokens ?? 1024,
@@ -729,4 +793,5 @@ function initTabs() {
 document.addEventListener('DOMContentLoaded', () => {
   initApiKey();
   initTabs();
+  ligarContaClaude();
 });

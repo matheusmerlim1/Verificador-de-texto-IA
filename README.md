@@ -95,6 +95,7 @@ detector-ia/
 │   ├── humanizer.js             ← 25 padrões e prompt de reescrita
 │   ├── heuristics.js            ← análise estática de código (offline)
 │   ├── arquivo.js               ← lê .docx, .pdf e .txt para o modo Texto
+│   ├── heuristicas-texto.js     ← heurística local do modo Texto (sem API)
 │   ├── app.js                   ← modo Texto
 │   ├── code.js                  ← modo Código
 │   └── report.js                ← relatório e exportação
@@ -139,6 +140,21 @@ python3 -m http.server 8080   # ou:  npx serve .
    caracteres (um TCC, por exemplo) é dividido em partes nos parágrafos: cada parte é
    analisada e a nota geral é a média ponderada pelo número de palavras, com a nota
    de cada parte listada. A reescrita fica desligada nesse caso.
+
+**Sem chave ou sem saldo na API** (como no modo Código): o Analisar funciona do mesmo
+jeito, com a heurística local de `js/heuristicas-texto.js` — seis sinais calculados no
+navegador (fórmulas prontas e conectivos de abertura, variação do tamanho das frases,
+oralidade, ressalvas, primeira pessoa e dados concretos, estruturas de molde como
+"não X, mas Y", trios e caudas de gerúndio). Com a API funcionando, a nota final é 70% do
+Claude e 30% da heurística. Se a API recusar no meio (saldo zerado, por exemplo), a tela
+mostra a nota local e o motivo. A reescrita continua precisando da API.
+
+Calibração da heurística (dez/2026): exemplos humanos da página 26–28%, exemplo de IA 56%,
+dissertação de mestrado de 2016 (texto humano, anterior ao ChatGPT) média ~38%. Texto
+acadêmico formal pontua mais alto do que merece: não tem oralidade nem primeira pessoa.
+
+Dentro de um artifact do claude.ai a página usa a conta de quem a abriu (capacidade
+`sample`), sem chave nem crédito na API.
 3. **Reescrever para reduzir IA** → gera uma versão revisada, escolhendo o registro
    (original, acadêmico, profissional ou coloquial).
 4. **Usar e reanalisar** → substitui o texto e roda a análise de novo, mostrando
